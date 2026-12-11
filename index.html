@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Vanly · Dashboard</title>
+<link rel="icon" href="mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<!--
+  The owner's local dashboard (run `npm run admin`). Not published anywhere.
+  It signs in with a Vanly admin account and calls only admin functions that check is_admin() on the server:
+  admin_accounts, admin_activity, admin_daily (v13), admin_record_payment, generate_keys, and reads
+  subscription_payments / activation_keys (admin-only policies). The session is kept for this tab only.
+-->
+<style>
+  :root {
+    --ground: #F2F3EE; --surface: #FFFFFF; --line: #E4E7E1; --line-strong: #C3CBC4;
+    --ink: #0B1712; --ink-muted: #3F4A45; --brand: #0B5D3B; --on-brand: #FFFFFF;
+    --brand-deep: #0B3B27; --on-brand-muted: #B9D4C6; --brand-soft: #E3EFE8;
+    --info-fg: #1D4FB8; --info-bg: #E8EEF9; --danger-fg: #A3140C; --danger-bg: #FDE3E0;
+    --success-fg: #05683F; --success-bg: #DDF4E7; --warn-fg: #7A4A00; --warn-bg: #FCEFD5;
+    --idle-fg: #3F4A45; --idle-bg: #E9ECE7;
+    --radius: 14px; --radius-sm: 10px; --gap: 16px;
+    --font: 'Plus Jakarta Sans', system-ui, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0B1210; --surface: #16201B; --line: #24302B; --line-strong: #33433B;
+      --ink: #EEF3F0; --ink-muted: #B4C2BB; --brand: #3FBF84; --on-brand: #04200F;
+      --brand-deep: #10392A; --on-brand-muted: #9CC8B3; --brand-soft: #123524;
+      --info-fg: #9DB8F2; --info-bg: #17243D; --danger-fg: #F6A39B; --danger-bg: #3A1512;
+      --success-fg: #7DDCAA; --success-bg: #12301F; --warn-fg: #F3C877; --warn-bg: #352610;
+      --idle-fg: #B4C2BB; --idle-bg: #222C27;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.45 var(--font); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--brand); }
+  .hidden { display: none !important; }
+
+  header { position: sticky; top: 0; z-index: 5; background: var(--brand-deep); color: #fff; }
+  .bar { max-width: 1280px; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; gap: 18px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+  .logo img { width: 30px; height: 30px; }
+  nav { display: flex; gap: 4px; flex: 1; }
+  nav button { background: none; border: 0; color: #CFE3D8; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; min-height: 44px; }
+  nav button[aria-current="page"] { background: rgba(255,255,255,.14); color: #fff; }
+  .bar .meta { font-size: 13px; color: #CFE3D8; text-align: end; }
+  .ghost { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25); color: #fff; border-radius: 10px; padding: 8px 12px; cursor: pointer; min-height: 40px; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 20px; display: grid; gap: var(--gap); }
+  h1 { font-size: 22px; margin: 4px 0 0; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .muted { color: var(--ink-muted); }
+  .small { font-size: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .n { font-size: 26px; font-weight: 800; }
+  .tile .l { font-size: 13px; color: var(--ink-muted); }
+  .tile.click { cursor: pointer; } .tile.click:hover { border-color: var(--brand); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } .bar { flex-wrap: wrap; row-gap: 6px; } nav { order: 5; flex: 1 0 100%; overflow-x: auto; } nav button { white-space: nowrap; } .bar .meta { flex: 1; } }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: start; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; cursor: default; }
+  th.sort { cursor: pointer; } th.sort:hover { color: var(--ink); }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.row { cursor: pointer; } tr.row:hover td { background: var(--brand-soft); }
+  td.num, th.num { text-align: end; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .t-active { background: var(--success-bg); color: var(--success-fg); }
+  .t-expiring { background: var(--warn-bg); color: var(--warn-fg); }
+  .t-grace { background: var(--danger-bg); color: var(--danger-fg); }
+  .t-readOnly { background: var(--danger-fg); color: var(--surface); }
+  .t-notActivated, .t-idle { background: var(--idle-bg); color: var(--idle-fg); }
+  .t-info { background: var(--info-bg); color: var(--info-fg); }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px; padding: 7px 13px; cursor: pointer; font-size: 13px; font-weight: 600; min-height: 36px; }
+  .chip[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  input[type=search], input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
+    border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm); padding: 9px 12px; min-height: 44px; }
+  input[type=search] { min-width: 260px; flex: 1; max-width: 420px; }
+  .btn { background: var(--brand); color: var(--on-brand); border: 0; border-radius: var(--radius-sm); padding: 10px 16px; font-weight: 700; cursor: pointer; min-height: 44px; }
+  .btn.soft { background: var(--brand-soft); color: var(--brand); }
+  .btn.line { background: none; border: 1px solid var(--line-strong); color: var(--ink); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+  .form input, .form select { width: 100%; min-width: 0; }
+  .form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+  .form .wide { grid-column: 1 / -1; }
+  .msg { padding: 10px 14px; border-radius: var(--radius-sm); font-size: 14px; }
+  .msg.err { background: var(--danger-bg); color: var(--danger-fg); }
+  .msg.ok { background: var(--success-bg); color: var(--success-fg); }
+  .msg.warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+  .login { max-width: 380px; margin: 10vh auto; display: grid; gap: 12px; }
+  .login .logo { color: var(--brand); justify-content: center; font-size: 22px; }
+
+  .drawer-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 10; }
+  .drawer { position: fixed; top: 0; bottom: 0; inset-inline-end: 0; width: min(620px, 100%); background: var(--ground); z-index: 11; overflow-y: auto; padding: 20px; display: grid; gap: 14px; align-content: start; box-shadow: -8px 0 30px rgba(0,0,0,.2); }
+  .drawer .head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+  dl.kv dt { color: var(--ink-muted); }
+  dl.kv dd { margin: 0; font-weight: 600; }
+  .chart { width: 100%; height: 180px; }
+  .chart rect.b { fill: var(--brand); } .chart rect.b2 { fill: var(--line-strong); }
+  .chart text { fill: var(--ink-muted); font-size: 10px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-inline-end: 5px; vertical-align: -1px; }
+  code.key { font-family: ui-monospace, Consolas, monospace; font-size: 14px; letter-spacing: .03em; }
+  .copy { border: 0; background: none; color: var(--brand); cursor: pointer; font-weight: 700; padding: 4px 8px; min-height: 32px; }
+  ul.attn { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  ul.attn li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  ul.attn li .tag { align-self: flex-start; }
+  ul.attn li:hover { background: var(--brand-soft); }
+</style>
+</head>
+<body>
+
+<section id="login" class="login hidden">
+  <div class="logo"><img src="mark.svg" alt=""> Vanly dashboard</div>
+  <div class="card" style="display:grid;gap:12px">
+    <p class="muted small" style="margin:0">Sign in with your Vanly admin account.</p>
+    <form id="loginForm" style="display:grid;gap:10px">
+      <input type="email" id="loginEmail" placeholder="Email" autocomplete="username" required aria-label="Email">
+      <input type="password" id="loginPass" placeholder="Password" autocomplete="current-password" required aria-label="Password">
+      <button class="btn" id="loginBtn">Sign in</button>
+    </form>
+    <div id="loginMsg" class="msg err hidden"></div>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="bar">
+      <div class="logo"><img src="mark.svg" alt=""> Vanly</div>
+      <nav id="nav">
+        <button data-view="overview">Overview</button>
+        <button data-view="accounts">Accounts</button>
+        <button data-view="keys">Keys</button>
+        <button data-view="activity">Activity</button>
+      </nav>
+      <div class="meta"><div id="who"></div><div id="updated"></div></div>
+      <button class="ghost" id="refreshBtn">Refresh</button>
+      <button class="ghost" id="logoutBtn">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <div id="banner" class="msg warn hidden"></div>
+    <section id="view-overview"></section>
+    <section id="view-accounts" class="hidden"></section>
+    <section id="view-keys" class="hidden"></section>
+    <section id="view-activity" class="hidden"></section>
+  </main>
+</div>
+
+<div id="drawerBg" class="drawer-bg hidden"></div>
+<aside id="drawer" class="drawer hidden" aria-modal="true" role="dialog"></aside>
+
+<script>
+'use strict';
+const SUPABASE_URL = 'https://zozhkervegahcwvmfblq.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_D2rsoUg-68RUr2LTgYrNEA_97Ur7rTN';
+const WARN_DAYS = 14, GRACE_DAYS = 14, DAY = 86400000;
+const METHODS = ['cash', 'whish', 'omt', 'bank', 'card'];
+
+// ───────── tiny helpers ─────────
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const fmtDate = (v) => v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const fmtDateTime = (v) => v ? new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const money = (n, cur) => cur === 'LBP' ? `${Math.round(n).toLocaleString('en-US')} LBP` : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const num = (n) => Number(n || 0).toLocaleString('en-US');
+function ago(v) {
+  if (!v) return 'never';
+  const d = Date.now() - new Date(v).getTime();
+  if (d < 3600000) return `${Math.max(1, Math.round(d / 60000))} min ago`;
+  if (d < DAY) return `${Math.round(d / 3600000)} h ago`;
+  const start = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const days = Math.round((start(Date.now()) - start(v)) / DAY);
+  if (days === 0) return `${Math.round(d / 3600000)} h ago`;
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = o), 1200); }
+  catch { prompt('Copy:', text); }
+}
+
+// Same rule as src/lib/subscription.ts (no date = active, 14 days warning, 14 days grace).
+function status(acc) {
+  if (!acc.activated) return 'notActivated';
+  if (!acc.paid_until) return 'active';
+  const left = new Date(acc.paid_until).getTime() - Date.now();
+  if (left > WARN_DAYS * DAY) return 'active';
+  if (left > 0) return 'expiring';
+  if (-left <= GRACE_DAYS * DAY) return 'grace';
+  return 'readOnly';
+}
+const STATUS_LABEL = { active: 'Active', expiring: 'Ending soon', grace: 'In grace', readOnly: 'Stopped (read-only)', notActivated: 'Not activated' };
+function statusTag(st) { return h('span', { class: `tag t-${st}` }, STATUS_LABEL[st]); }
+function daysLeftText(acc) {
+  if (!acc.activated) return '';
+  if (!acc.paid_until) return 'no end date';
+  const d = Math.floor((new Date(acc.paid_until).getTime() - Date.now()) / DAY);
+  return d >= 0 ? `${d} days left` : `${-d} days ago`;
+}
+
+// ───────── session + API ─────────
+let session = JSON.parse(sessionStorage.getItem('vanlyAdmin') || 'null');
+function saveSession(s) { session = s; if (s) sessionStorage.setItem('vanlyAdmin', JSON.stringify(s)); else sessionStorage.removeItem('vanlyAdmin'); }
+
+async function auth(grant, body) {
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
+    method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_description || j.msg || j.message || `Sign-in failed (${r.status})`);
+  return { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in || 3600) * 1000, email: j.user?.email };
+}
+async function token() {
+  if (!session) throw new Error('signed_out');
+  if (Date.now() > session.expires - 60000) {
+    try { saveSession({ ...(await auth('refresh_token', { refresh_token: session.refresh })), email: session.email }); }
+    catch { saveSession(null); showLogin('Your session ended. Sign in again.'); throw new Error('signed_out'); }
+  }
+  return session.access;
+}
+async function api(path, opts = {}) {
+  const r = await fetch(`${SUPABASE_URL}${path}`, {
+    method: opts.method || 'GET',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const text = await r.text();
+  const j = text ? JSON.parse(text) : null;
+  if (!r.ok) {
+    const e = new Error(j?.message || `Request failed (${r.status})`);
+    e.code = j?.code; e.missing = r.status === 404 || j?.code === 'PGRST202' || j?.code === '42883';
+    throw e;
+  }
+  return j;
+}
+const rpc = (fn, args = {}) => api(`/rest/v1/rpc/${fn}`, { method: 'POST', body: args });
+
+// ───────── data ─────────
+const state = { view: 'overview', accounts: [], activity: new Map(), daily: [], keys: [], payments: [], noActivity: false,
+  accFilter: 'all', accSearch: '', accSort: { key: 'paid_until', dir: 1 }, keyFilter: 'unused', keySearch: '', newKeys: [] };
+
+async function loadAll() {
+  $('refreshBtn').disabled = true;
+  $('banner').classList.add('hidden');
+  try {
+    const [accounts, keys, payments, activity, daily] = await Promise.all([
+      rpc('admin_accounts'),
+      api('/rest/v1/activation_keys?select=*&order=created_at.desc&limit=2000'),
+      api('/rest/v1/subscription_payments?select=*&order=paid_at.desc&limit=2000'),
+      rpc('admin_activity').catch((e) => (e.missing ? null : Promise.reject(e))),
+      rpc('admin_daily', { p_days: 30 }).catch((e) => (e.missing ? null : Promise.reject(e))),
+    ]);
+    state.accounts = accounts; state.keys = keys; state.payments = payments;
+    state.noActivity = activity == null;
+    state.activity = new Map((activity || []).map((a) => [a.user_id, a]));
+    state.daily = daily || [];
+    if (state.noActivity) {
+      $('banner').textContent = 'Activity is not available yet: run supabase/migration_v13_admin_dashboard.sql in the Supabase SQL editor, then press Refresh. Accounts, payments and keys work without it.';
+      $('banner').classList.remove('hidden');
+    }
+    $('updated').textContent = `Updated ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    render();
+  } catch (e) {
+    if (e.message === 'signed_out') return;
+    if (/admin_only/.test(e.message)) { saveSession(null); showLogin('This account is not an admin.'); return; }
+    $('banner').textContent = `Could not load: ${e.message}`;
+    $('banner').classList.remove('hidden');
+  } finally { $('refreshBtn').disabled = false; }
+}
+
+const act = (acc) => state.activity.get(acc.user_id) || {};
+const nameOf = (acc) => act(acc).business_name || '';
+function usd(p) { return p.currency === 'LBP' ? (p.rate ? p.amount / p.rate : 0) : Number(p.amount); }
+
+// ───────── views ─────────
+function show(view) {
+  state.view = view;
+  for (const b of $('nav').children) b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false');
+  for (const v of ['overview', 'accounts', 'keys', 'activity']) $(`view-${v}`).classList.toggle('hidden', v !== view);
+  render();
+}
+function render() {
+  ({ overview: renderOverview, accounts: renderAccounts, keys: renderKeys, activity: renderActivity })[state.view]();
+}
+
+function renderOverview() {
+  const el = $('view-overview'); el.replaceChildren();
+  const accs = state.accounts;
+  const by = (st) => accs.filter((a) => status(a) === st);
+  const paying = accs.filter((a) => a.activated && ['active', 'expiring', 'grace'].includes(status(a)));
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const realPay = state.payments.filter((p) => p.method !== 'key');
+  const thisMonth = realPay.filter((p) => new Date(p.paid_at) >= monthStart);
+  const last30 = realPay.filter((p) => Date.now() - new Date(p.paid_at) < 30 * DAY);
+  const unused = state.keys.filter((k) => !k.used).length;
+  const acts = [...state.activity.values()];
+  const active7 = acts.filter((a) => a.last_activity && Date.now() - new Date(a.last_activity) < 7 * DAY).length;
+  const today = state.daily.at(-1) || {};
+
+  const tile = (n, l, onclick) => h('div', { class: `tile${onclick ? ' click' : ''}`, onclick }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, l));
+  const goAcc = (f) => () => { state.accFilter = f; show('accounts'); };
+  el.append(h('h1', {}, 'Overview'));
+  el.append(h('div', { class: 'tiles', style: 'margin-top:12px' },
+    tile(num(accs.length), 'Accounts', goAcc('all')),
+    tile(num(paying.length), 'Active subscriptions', goAcc('active')),
+    tile(num(by('expiring').length), 'Ending in 14 days', goAcc('expiring')),
+    tile(num(by('grace').length), 'In grace period', goAcc('grace')),
+    tile(num(by('readOnly').length), 'Stopped (read-only)', goAcc('readOnly')),
+    tile(num(by('notActivated').length), 'Signed up, not activated', goAcc('notActivated')),
+    tile(money(thisMonth.reduce((s, p) => s + usd(p), 0)), `Paid this month (${thisMonth.length})`),
+    tile(money(last30.reduce((s, p) => s + usd(p), 0)), 'Paid in the last 30 days'),
+    tile(num(unused), 'Unused keys', () => { state.keyFilter = 'unused'; show('keys'); }),
+  ));
+  if (!state.noActivity) {
+    el.append(h('div', { class: 'tiles', style: 'margin-top:12px' },
+      tile(num(active7), 'Drivers active in 7 days', () => show('activity')),
+      tile(num(today.receipts), 'Receipts today'),
+      tile(num(state.daily.slice(-7).reduce((s, d) => s + Number(d.receipts), 0)), 'Receipts in 7 days'),
+      tile(num(acts.reduce((s, a) => s + Number(a.scans_30d), 0)), 'Receipt scans in 30 days'),
+      tile(num(acts.reduce((s, a) => s + Number(a.orders_30d), 0)), 'Shop orders in 30 days'),
+      tile(num(state.daily.reduce((s, d) => s + Number(d.signups), 0)), 'Sign-ups in 30 days'),
+    ));
+  }
+
+  // Needs attention
+  const attn = [];
+  for (const a of accs) {
+    const st = status(a), x = act(a);
+    if (st === 'expiring') attn.push([a, `Ends ${fmtDate(a.paid_until)} · ${daysLeftText(a)}`, 1]);
+    if (st === 'grace') attn.push([a, `In grace since ${fmtDate(a.paid_until)} · stops ${fmtDate(new Date(new Date(a.paid_until).getTime() + GRACE_DAYS * DAY))}`, 0]);
+    if (!state.noActivity && a.activated && ['active', 'expiring'].includes(st) && (!x.last_activity || Date.now() - new Date(x.last_activity) > 7 * DAY))
+      attn.push([a, `Active but no activity ${x.last_activity ? 'since ' + fmtDate(x.last_activity) : 'yet'}`, 2]);
+    if (!a.activated && x.signed_up_at && Date.now() - new Date(x.signed_up_at) < 30 * DAY)
+      attn.push([a, `Signed up ${ago(x.signed_up_at)}, not activated`, 3]);
+  }
+  const merged = new Map();
+  for (const [a, why, rank] of attn) { const m = merged.get(a.user_id); if (m) { m[1] += ` · ${why}`; m[2] = Math.min(m[2], rank); } else merged.set(a.user_id, [a, why, rank]); }
+  attn.length = 0; attn.push(...merged.values());
+  attn.sort((p, q) => p[2] - q[2]);
+  const left = h('div', { class: 'card' }, h('h2', {}, `Needs attention (${attn.length})`),
+    attn.length ? h('ul', { class: 'attn' }, attn.slice(0, 40).map(([a, why]) =>
+      h('li', { onclick: () => openAccount(a.user_id) },
+        h('span', {}, h('strong', {}, a.email || '—'), nameOf(a) ? h('span', { class: 'muted' }, ` · ${nameOf(a)}`) : null, h('br'), h('span', { class: 'small muted' }, why)),
+        statusTag(status(a)))))
+    : h('p', { class: 'muted' }, 'Nothing right now.'));
+  const right = h('div', { class: 'card' }, h('h2', {}, 'Last 30 days'));
+  if (state.daily.length) {
+    right.append(chart(state.daily));
+    right.append(h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--brand)' }), 'Receipts'), h('span', {}, h('i', { style: 'background:var(--line-strong)' }), 'Active drivers (×10)')));
+  } else right.append(h('p', { class: 'muted' }, 'Needs migration v13.'));
+  right.append(h('h2', { style: 'margin-top:16px' }, 'Latest payments'));
+  right.append(paymentsTable(realPay.slice(0, 8), true));
+  el.append(h('div', { class: 'grid2', style: 'margin-top:16px' }, left, right));
+}
+
+function chart(days) {
+  const W = 600, H = 180, pad = 18, n = days.length, bw = (W - pad) / n;
+  const max = Math.max(1, ...days.map((d) => Math.max(Number(d.receipts), Number(d.active) * 10)));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Receipts and active drivers per day, last 30 days');
+  const rect = (x, y, w, hh, cls, title) => { const r = document.createElementNS(svg.namespaceURI, 'rect');
+    Object.entries({ x, y, width: Math.max(0, w), height: Math.max(0, hh), class: cls, rx: 2 }).forEach(([k, v]) => r.setAttribute(k, v));
+    const t = document.createElementNS(svg.namespaceURI, 'title'); t.textContent = title; r.append(t); svg.append(r); };
+  days.forEach((d, i) => {
+    const x = i * bw + 2, label = `${fmtDate(d.day)}: ${d.receipts} receipts, ${d.active} active drivers, ${d.signups} sign-ups`;
+    const ha = (Number(d.active) * 10 / max) * (H - pad - 4), hr = (Number(d.receipts) / max) * (H - pad - 4);
+    rect(x, H - pad - ha, bw * 0.45, ha, 'b2', label);
+    rect(x + bw * 0.45, H - pad - hr, bw * 0.45, hr, 'b', label);
+    if (i % 5 === 0 || i === n - 1) { const t = document.createElementNS(svg.namespaceURI, 'text');
+      t.setAttribute('x', x); t.setAttribute('y', H - 4); t.textContent = new Date(d.day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); svg.append(t); }
+  });
+  return svg;
+}
+
+function paymentsTable(rows, withEmail) {
+  if (!rows.length) return h('p', { class: 'muted' }, 'No payments yet.');
+  const emailOf = (id) => state.accounts.find((a) => a.user_id === id)?.email || '—';
+  return h('div', { class: 'scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Date'), withEmail ? h('th', {}, 'Account') : null, h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Method'), h('th', { class: 'num' }, 'Months'), h('th', {}, 'Paid until after'), withEmail ? null : h('th', {}, 'Note'))),
+    h('tbody', {}, rows.map((p) => h('tr', withEmail ? { class: 'row', onclick: () => openAccount(p.user_id) } : {},
+      h('td', {}, fmtDate(p.paid_at)), withEmail ? h('td', {}, emailOf(p.user_id)) : null,
+      h('td', { class: 'num' }, p.method === 'key' ? '—' : money(p.amount, p.currency), p.currency === 'LBP' && p.rate ? h('div', { class: 'small muted' }, `≈ ${money(usd(p))} @ ${num(p.rate)}`) : null),
+      h('td', {}, p.method === 'key' ? h('span', { class: 'tag t-info' }, 'key') : p.method, p.reference ? h('div', { class: 'small muted' }, p.reference) : null),
+      h('td', { class: 'num' }, p.months), h('td', {}, fmtDate(p.paid_until_after)),
+      withEmail ? null : h('td', { class: 'small' }, [p.note, p.sold_by && p.sold_by !== 'direct' ? `sold by ${p.sold_by}` : ''].filter(Boolean).join(' · ')))))));
+}
+
+function renderAccounts() {
+  const el = $('view-accounts'); el.replaceChildren(h('h1', {}, 'Accounts'));
+  const filters = [['all', 'All'], ['active', 'Active'], ['expiring', 'Ending soon'], ['grace', 'In grace'], ['readOnly', 'Stopped'], ['notActivated', 'Not activated'], ['inactive', 'No activity 7 days']];
+  const count = (f) => state.accounts.filter((a) => matchFilter(a, f)).length;
+  const search = h('input', { type: 'search', placeholder: 'Search email, business or driver code', value: state.accSearch, 'aria-label': 'Search accounts',
+    oninput: (e) => { state.accSearch = e.target.value; drawTable(); } });
+  el.append(h('div', { class: 'card', style: 'margin-top:12px' },
+    h('div', { class: 'toolbar' }, search, ...filters.map(([f, l]) => h('button', { class: 'chip', 'aria-pressed': String(state.accFilter === f),
+      onclick: () => { state.accFilter = f; renderAccounts(); } }, `${l} · ${count(f)}`))),
+    h('div', { id: 'accTable', class: 'scroll' })));
+  drawTable();
+  search.focus();
+}
+function matchFilter(a, f) {
+  const st = status(a);
+  if (f === 'all') return true;
+  if (f === 'active') return st === 'active';
+  if (f === 'inactive') { const x = act(a); return a.activated && !state.noActivity && (!x.last_activity || Date.now() - new Date(x.last_activity) > 7 * DAY); }
+  return st === f;
+}
+function drawTable() {
+  const q = state.accSearch.trim().toLowerCase();
+  const rows = state.accounts.filter((a) => matchFilter(a, state.accFilter)).filter((a) => !q ||
+    [a.email, nameOf(a), act(a).driver_code].some((v) => (v || '').toLowerCase().includes(q)));
+  const { key, dir } = state.accSort;
+  const val = (a) => key in a ? a[key] : act(a)[key];
+  rows.sort((p, q2) => { const x = val(p), y = val(q2); if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'string' && isNaN(x) ? x.localeCompare(y) : Number(new Date(x).getTime() || x) - Number(new Date(y).getTime() || y)) * dir; });
+  const th = (label, k, numCls) => h('th', { class: `sort${numCls ? ' num' : ''}`, onclick: () => { state.accSort = { key: k, dir: state.accSort.key === k ? -state.accSort.dir : 1 }; drawTable(); } },
+    label, state.accSort.key === k ? (state.accSort.dir > 0 ? ' ▲' : ' ▼') : '');
+  $('accTable').replaceChildren(rows.length ? h('table', {},
+    h('thead', {}, h('tr', {}, th('Account', 'email'), th('Plan', 'plan'), th('Paid until', 'paid_until'), h('th', {}, 'Status'),
+      th('Last payment', 'last_paid_at'), state.noActivity ? null : [th('Last activity', 'last_activity'), th('Receipts 30d', 'receipts_30d', 1), th('Sales 30d', 'sales_usd_30d', 1)])),
+    h('tbody', {}, rows.map((a) => { const x = act(a); return h('tr', { class: 'row', onclick: () => openAccount(a.user_id) },
+      h('td', {}, h('strong', {}, a.email || '—'), (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
+      h('td', {}, a.plan === 'fleet' ? `Fleet · ${a.vans} vans` : 'Solo'),
+      h('td', {}, fmtDate(a.paid_until), h('div', { class: 'small muted' }, daysLeftText(a))),
+      h('td', {}, statusTag(status(a))),
+      h('td', {}, a.last_paid_at ? [fmtDate(a.last_paid_at), h('div', { class: 'small muted' }, a.last_method === 'key' ? 'key' : `${money(a.last_amount, a.last_currency)} · ${a.last_method}`)] : '—'),
+      state.noActivity ? null : [h('td', {}, ago(x.last_activity)), h('td', { class: 'num' }, num(x.receipts_30d)),
+        h('td', { class: 'num' }, Number(x.sales_usd_30d) ? money(x.sales_usd_30d) : '', Number(x.sales_lbp_30d) ? h('div', { class: 'small muted' }, money(x.sales_lbp_30d, 'LBP')) : null, !Number(x.sales_usd_30d) && !Number(x.sales_lbp_30d) ? '—' : null)]); })))
+    : h('p', { class: 'muted' }, 'No accounts match.'));
+}
+
+// ───────── account drawer: details, payments, renew ─────────
+function closeDrawer() { $('drawer').classList.add('hidden'); $('drawerBg').classList.add('hidden'); }
+function openAccount(id) {
+  const a = state.accounts.find((x) => x.user_id === id); if (!a) return;
+  const x = act(a), d = $('drawer');
+  const pays = state.payments.filter((p) => p.user_id === id);
+  const keys = state.keys.filter((k) => k.used_by === id);
+  d.replaceChildren(
+    h('div', { class: 'head' },
+      h('div', {}, h('h1', {}, a.email || '—'), h('div', { class: 'muted' }, [nameOf(a), x.driver_code ? `driver code ${x.driver_code}` : ''].filter(Boolean).join(' · ') || ' ')),
+      h('button', { class: 'btn line', onclick: closeDrawer, 'aria-label': 'Close' }, 'Close')),
+    h('div', { class: 'card' }, h('dl', { class: 'kv' },
+      h('dt', {}, 'Status'), h('dd', {}, statusTag(status(a)), ' ', h('span', { class: 'muted small' }, daysLeftText(a))),
+      h('dt', {}, 'Plan'), h('dd', {}, a.plan === 'fleet' ? `Fleet · ${a.vans} vans` : 'Solo'),
+      h('dt', {}, 'Paid until'), h('dd', {}, fmtDate(a.paid_until)),
+      a.paid_until ? [h('dt', {}, 'Selling stops'), h('dd', {}, fmtDate(new Date(new Date(a.paid_until).getTime() + GRACE_DAYS * DAY)))] : null,
+      h('dt', {}, 'Signed up'), h('dd', {}, fmtDate(x.signed_up_at)),
+      h('dt', {}, 'Last sign-in'), h('dd', {}, fmtDateTime(x.last_sign_in_at)),
+      h('dt', {}, 'Activation keys'), h('dd', {}, keys.length ? keys.map((k) => h('code', { class: 'key', style: 'display:block' }, k.key)) : '—'))),
+    state.noActivity ? null : h('div', { class: 'card' }, h('h2', {}, 'Activity'), h('dl', { class: 'kv' },
+      h('dt', {}, 'Last activity'), h('dd', {}, `${fmtDateTime(x.last_activity)} (${ago(x.last_activity)})`),
+      h('dt', {}, 'Receipts'), h('dd', {}, `${num(x.receipts_7d)} in 7 days · ${num(x.receipts_30d)} in 30 days · ${num(x.receipts_total)} in all`),
+      h('dt', {}, 'Sales 30 days'), h('dd', {}, [Number(x.sales_usd_30d) ? money(x.sales_usd_30d) : '', Number(x.sales_lbp_30d) ? money(x.sales_lbp_30d, 'LBP') : ''].filter(Boolean).join(' + ') || '—'),
+      h('dt', {}, 'Shops · products'), h('dd', {}, `${num(x.shops)} · ${num(x.products)}`),
+      h('dt', {}, 'Days closed (30 d)'), h('dd', {}, num(x.closings_30d)),
+      h('dt', {}, 'Receipt scans (30 d)'), h('dd', {}, num(x.scans_30d)),
+      h('dt', {}, 'Shop orders'), h('dd', {}, `${num(x.order_links)} ${Number(x.order_links) === 1 ? 'link' : 'links'} · ${num(x.orders_30d)} orders in 30 days · ${num(x.orders_waiting)} waiting`))),
+    renewForm(a),
+    h('div', { class: 'card' }, h('h2', {}, `Payments (${pays.length})`), paymentsTable(pays, false)),
+  );
+  $('drawer').classList.remove('hidden'); $('drawerBg').classList.remove('hidden');
+}
+
+function renewForm(a) {
+  const f = {};
+  const field = (label, input, cls) => h('label', { class: cls }, label, input);
+  f.months = h('select', {}, [0, 1, 3, 6, 12, 24].map((m) => h('option', { value: m, selected: m === 12 }, m === 0 ? 'No change' : `${m} month${m > 1 ? 's' : ''}`)));
+  f.amount = h('input', { type: 'number', min: 0, step: '0.01', value: '' });
+  f.currency = h('select', {}, h('option', { value: 'USD' }, 'USD'), h('option', { value: 'LBP' }, 'LBP'));
+  f.rate = h('input', { type: 'number', min: 1, step: '1', placeholder: 'LBP per $', disabled: true });
+  f.method = h('select', {}, METHODS.map((m) => h('option', { value: m }, m)));
+  f.reference = h('input', { type: 'text', maxlength: 120, placeholder: 'Receipt / transfer no.' });
+  f.soldBy = h('input', { type: 'text', maxlength: 60, value: 'direct' });
+  f.note = h('input', { type: 'text', maxlength: 300 });
+  f.currency.addEventListener('change', () => { f.rate.disabled = f.currency.value !== 'LBP'; });
+  const msg = h('div', { class: 'msg hidden' });
+  const preview = h('div', { class: 'small muted wide' });
+  const updatePreview = () => {
+    const m = Number(f.months.value);
+    if (!m) { preview.textContent = 'Paid-until date stays the same; the payment is only recorded.'; return; }
+    const base = Math.max(a.paid_until ? new Date(a.paid_until).getTime() : 0, Date.now());
+    const until = new Date(base); until.setMonth(until.getMonth() + m);
+    preview.textContent = `New paid-until date: ${fmtDate(until)} (from ${a.paid_until && new Date(a.paid_until) > new Date() ? 'the current end date' : 'today'}).`;
+  };
+  f.months.addEventListener('change', updatePreview); updatePreview();
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Record payment');
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const amount = Number(f.amount.value || 0), months = Number(f.months.value);
+    if (f.currency.value === 'LBP' && !(Number(f.rate.value) > 0)) { msg.className = 'msg err wide'; msg.textContent = 'Enter the LBP rate.'; return; }
+    if (!amount && !months) { msg.className = 'msg err wide'; msg.textContent = 'Enter an amount or a number of months.'; return; }
+    const what = `${months ? `${months} month(s)` : 'no extension'}, ${amount ? money(amount, f.currency.value) : 'no amount'} by ${f.method.value}`;
+    if (!confirm(`Record for ${a.email}: ${what}?`)) return;
+    btn.disabled = true;
+    try {
+      const until = await rpc('admin_record_payment', { p_email: a.email, p_amount: amount, p_currency: f.currency.value,
+        p_rate: f.currency.value === 'LBP' ? Number(f.rate.value) : null, p_method: f.method.value, p_reference: f.reference.value,
+        p_months: months, p_note: f.note.value, p_sold_by: f.soldBy.value || 'direct' });
+      msg.className = 'msg ok wide'; msg.textContent = `Saved. Paid until ${fmtDate(until)}.`;
+      await loadAll(); openAccount(a.user_id);
+    } catch (err) { msg.className = 'msg err wide'; msg.textContent = `Not saved: ${err.message}`; btn.disabled = false; }
+  } },
+    field('Extend by', f.months), field('Amount', f.amount), field('Currency', f.currency), field('Rate', f.rate),
+    field('Method', f.method), field('Reference', f.reference), field('Sold by', f.soldBy), field('Note', f.note, 'wide'),
+    preview, h('div', { class: 'wide' }, btn), msg);
+  return h('div', { class: 'card' }, h('h2', {}, 'Renew / record a payment'),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'Extending starts from the current end date, or from today if it has passed. The driver sees the new date next time the app refreshes the profile.'), form);
+}
+
+// ───────── keys ─────────
+function renderKeys() {
+  const el = $('view-keys'); el.replaceChildren(h('h1', {}, 'Activation keys'));
+  const f = {};
+  f.count = h('input', { type: 'number', min: 1, max: 500, value: 1 });
+  f.plan = h('select', {}, h('option', { value: 'solo' }, 'Solo'), h('option', { value: 'fleet' }, 'Fleet'));
+  f.vans = h('input', { type: 'number', min: 1, max: 500, value: 1, disabled: true });
+  f.months = h('select', {}, [1, 3, 6, 12, 24].map((m) => h('option', { value: m, selected: m === 12 }, `${m} month${m > 1 ? 's' : ''}`)));
+  f.label = h('input', { type: 'text', maxlength: 80, placeholder: 'Who it is for' });
+  f.soldBy = h('input', { type: 'text', maxlength: 60, value: 'direct' });
+  f.plan.addEventListener('change', () => { f.vans.disabled = f.plan.value !== 'fleet'; if (f.plan.value !== 'fleet') f.vans.value = 1; });
+  const msg = h('div', { class: 'msg hidden' });
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Generate');
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = Number(f.count.value);
+    if (!(n >= 1 && n <= 500)) { msg.className = 'msg err wide'; msg.textContent = 'Between 1 and 500 keys.'; return; }
+    if (!confirm(`Generate ${n} key(s): ${f.plan.value}${f.plan.value === 'fleet' ? `, ${f.vans.value} vans` : ''}, ${f.months.value} months?`)) return;
+    btn.disabled = true;
+    try {
+      const made = await rpc('generate_keys', { p_count: n, p_label: f.label.value, p_plan: f.plan.value, p_months: Number(f.months.value), p_vans: Number(f.vans.value), p_sold_by: f.soldBy.value || 'direct' });
+      state.newKeys = made.map((r) => (typeof r === 'string' ? r : r.generate_keys));
+      await loadAll();
+    } catch (err) { msg.className = 'msg err wide'; msg.textContent = `Not made: ${err.message}`; btn.disabled = false; }
+  } },
+    h('label', {}, 'How many', f.count), h('label', {}, 'Plan', f.plan), h('label', {}, 'Vans', f.vans), h('label', {}, 'Months', f.months),
+    h('label', {}, 'Label', f.label), h('label', {}, 'Sold by', f.soldBy), h('div', {}, btn), msg);
+  el.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', {}, 'Make new keys'), form));
+  if (state.newKeys.length) {
+    const all = state.newKeys.join('\n');
+    el.append(h('div', { class: 'card' }, h('div', { class: 'toolbar' }, h('h2', { style: 'margin:0;flex:1' }, `Just made (${state.newKeys.length})`),
+      h('button', { class: 'btn soft', onclick: (e) => copy(all, e.target) }, 'Copy all')),
+      state.newKeys.map((k) => h('div', {}, h('code', { class: 'key' }, k), h('button', { class: 'copy', onclick: (e) => copy(k, e.target), 'aria-label': `Copy ${k}` }, 'Copy')))));
+  }
+  const filters = [['unused', 'Unused'], ['used', 'Used'], ['all', 'All']];
+  const search = h('input', { type: 'search', placeholder: 'Search key, label or email', value: state.keySearch, 'aria-label': 'Search keys',
+    oninput: (e) => { state.keySearch = e.target.value; drawKeys(); } });
+  el.append(h('div', { class: 'card' }, h('div', { class: 'toolbar' }, search, filters.map(([k, l]) => h('button', { class: 'chip', 'aria-pressed': String(state.keyFilter === k),
+    onclick: () => { state.keyFilter = k; renderKeys(); } }, `${l} · ${state.keys.filter((x) => k === 'all' || (k === 'used') === x.used).length}`))),
+    h('div', { id: 'keyTable', class: 'scroll' })));
+  drawKeys();
+}
+function drawKeys() {
+  const q = state.keySearch.trim().toLowerCase();
+  const rows = state.keys.filter((k) => state.keyFilter === 'all' || (state.keyFilter === 'used') === k.used)
+    .filter((k) => !q || [k.key, k.label, k.used_by_email].some((v) => (v || '').toLowerCase().includes(q))).slice(0, 500);
+  $('keyTable').replaceChildren(rows.length ? h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Key'), h('th', {}, 'Plan'), h('th', { class: 'num' }, 'Months'), h('th', {}, 'Label'), h('th', {}, 'Sold by'), h('th', {}, 'Made'), h('th', {}, 'Used by'))),
+    h('tbody', {}, rows.map((k) => h('tr', {},
+      h('td', {}, h('code', { class: 'key' }, k.key), k.used ? null : h('button', { class: 'copy', onclick: (e) => copy(k.key, e.target), 'aria-label': `Copy ${k.key}` }, 'Copy')),
+      h('td', {}, k.plan === 'fleet' ? `Fleet · ${k.vans}` : 'Solo'), h('td', { class: 'num' }, k.months ?? '—'),
+      h('td', {}, k.label || '—'), h('td', {}, k.sold_by || 'direct'), h('td', {}, fmtDate(k.created_at)),
+      h('td', {}, k.used ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (k.used_by) openAccount(k.used_by); } }, k.used_by_email || 'account') : h('span', { class: 'tag t-idle' }, 'unused'),
+        k.used_at ? h('div', { class: 'small muted' }, fmtDate(k.used_at)) : null)))))
+    : h('p', { class: 'muted' }, 'No keys match.'));
+}
+
+// ───────── activity ─────────
+function renderActivity() {
+  const el = $('view-activity'); el.replaceChildren(h('h1', {}, 'Activity'));
+  if (state.noActivity) { el.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('p', {}, 'Run supabase/migration_v13_admin_dashboard.sql in the Supabase SQL editor, then press Refresh.'))); return; }
+  const rows = state.accounts.filter((a) => a.activated).map((a) => [a, act(a)])
+    .sort((p, q) => (new Date(q[1].last_activity || 0)) - (new Date(p[1].last_activity || 0)));
+  el.append(h('div', { class: 'card scroll', style: 'margin-top:12px' }, h('h2', {}, 'Drivers, most recent first'), h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Account'), h('th', {}, 'Last activity'), h('th', { class: 'num' }, 'Receipts 7d'), h('th', { class: 'num' }, 'Receipts 30d'),
+      h('th', { class: 'num' }, 'Sales 30d'), h('th', { class: 'num' }, 'Shops'), h('th', { class: 'num' }, 'Products'), h('th', { class: 'num' }, 'Days closed'), h('th', { class: 'num' }, 'Scans'), h('th', { class: 'num' }, 'Orders'))),
+    h('tbody', {}, rows.map(([a, x]) => h('tr', { class: 'row', onclick: () => openAccount(a.user_id) },
+      h('td', {}, h('strong', {}, a.email), (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
+      h('td', {}, ago(x.last_activity)), h('td', { class: 'num' }, num(x.receipts_7d)), h('td', { class: 'num' }, num(x.receipts_30d)),
+      h('td', { class: 'num' }, [Number(x.sales_usd_30d) ? money(x.sales_usd_30d) : '', Number(x.sales_lbp_30d) ? money(x.sales_lbp_30d, 'LBP') : ''].filter(Boolean).join(' + ') || '—'),
+      h('td', { class: 'num' }, num(x.shops)), h('td', { class: 'num' }, num(x.products)), h('td', { class: 'num' }, num(x.closings_30d)),
+      h('td', { class: 'num' }, num(x.scans_30d)), h('td', { class: 'num' }, `${num(x.orders_30d)}${Number(x.orders_waiting) ? ` (${x.orders_waiting} waiting)` : ''}`)))))));
+  el.append(h('div', { class: 'card scroll' }, h('h2', {}, 'Per day'), h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Day'), h('th', { class: 'num' }, 'Receipts'), h('th', { class: 'num' }, 'Active drivers'), h('th', { class: 'num' }, 'Sign-ups'), h('th', { class: 'num' }, 'Receipt scans'), h('th', { class: 'num' }, 'Shop orders'))),
+    h('tbody', {}, [...state.daily].reverse().map((d) => h('tr', {}, h('td', {}, fmtDate(d.day)), h('td', { class: 'num' }, num(d.receipts)), h('td', { class: 'num' }, num(d.active)),
+      h('td', { class: 'num' }, num(d.signups)), h('td', { class: 'num' }, num(d.scans)), h('td', { class: 'num' }, num(d.orders))))))));
+}
+
+// ───────── start ─────────
+function showLogin(message) {
+  $('app').classList.add('hidden'); closeDrawer(); $('login').classList.remove('hidden');
+  $('loginMsg').classList.toggle('hidden', !message); $('loginMsg').textContent = message || '';
+}
+function showApp() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  $('who').textContent = session.email || '';
+  show(state.view); loadAll();
+}
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('loginBtn').disabled = true; $('loginMsg').classList.add('hidden');
+  try { saveSession(await auth('password', { email: $('loginEmail').value.trim(), password: $('loginPass').value })); $('loginPass').value = ''; showApp(); }
+  catch (err) { showLogin(err.message); }
+  finally { $('loginBtn').disabled = false; }
+});
+$('logoutBtn').addEventListener('click', () => { saveSession(null); showLogin(); });
+$('refreshBtn').addEventListener('click', loadAll);
+$('nav').addEventListener('click', (e) => { if (e.target.dataset.view) show(e.target.dataset.view); });
+$('drawerBg').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+session ? showApp() : showLogin();
+</script>
+</body>
+</html>
