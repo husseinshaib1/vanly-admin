@@ -102,6 +102,8 @@
   .form input, .form select { width: 100%; min-width: 0; }
   .form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .form .wide { grid-column: 1 / -1; }
+  .form label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
+  .form label.check input { width: auto; flex: none; margin-top: 2px; }
   .msg { padding: 10px 14px; border-radius: var(--radius-sm); font-size: 14px; }
   .msg.err { background: var(--danger-bg); color: var(--danger-fg); }
   .msg.ok { background: var(--success-bg); color: var(--success-fg); }
@@ -177,6 +179,12 @@ const SUPABASE_URL = 'https://zozhkervegahcwvmfblq.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_D2rsoUg-68RUr2LTgYrNEA_97Ur7rTN';
 const WARN_DAYS = 14, GRACE_DAYS = 14, DAY = 86400000;
 const METHODS = ['cash', 'whish', 'omt', 'bank', 'card'];
+// Phone accounts (migration v15) sign in with a hidden email p<digits>@phone.vanly.invalid; people see the number.
+const phoneOfEmail = (e) => { const m = /^p(\d{6,15})@phone\.vanly\.invalid$/i.exec(e || ''); return m ? `+${m[1]}` : null; };
+const who = (a) => a.phone || phoneOfEmail(a.email) || a.email || '—';
+const shownEmail = (e) => phoneOfEmail(e) || e;
+/** Paying (not on the free trial) with a phone number nobody has checked yet. */
+const phoneUnchecked = (a) => !!a.phone && !a.phone_checked && ['active', 'expiring', 'grace', 'readOnly'].includes(status(a));
 
 // ───────── tiny helpers ─────────
 const $ = (id) => document.getElementById(id);
@@ -365,6 +373,7 @@ function renderOverview() {
     if (st === 'grace') attn.push([a, `In grace since ${fmtDate(a.paid_until)} · stops ${fmtDate(new Date(new Date(a.paid_until).getTime() + GRACE_DAYS * DAY))}`, 0]);
     if (!state.noActivity && a.activated && ['trial', 'active', 'expiring'].includes(st) && (!x.last_activity || Date.now() - new Date(x.last_activity) > 7 * DAY))
       attn.push([a, `Active but no activity ${x.last_activity ? 'since ' + fmtDate(x.last_activity) : 'yet'}`, 2]);
+    if (phoneUnchecked(a)) attn.push([a, 'Paying, phone number not checked yet', 2]);
     if (!a.activated && x.signed_up_at && Date.now() - new Date(x.signed_up_at) < 30 * DAY)
       attn.push([a, `Signed up ${ago(x.signed_up_at)}, not activated`, 3]);
   }
@@ -375,7 +384,7 @@ function renderOverview() {
   const left = h('div', { class: 'card' }, h('h2', {}, `Needs attention (${attn.length})`),
     attn.length ? h('ul', { class: 'attn' }, attn.slice(0, 40).map(([a, why]) =>
       h('li', { onclick: () => openAccount(a.user_id) },
-        h('span', {}, h('strong', {}, a.email || '—'), nameOf(a) ? h('span', { class: 'muted' }, ` · ${nameOf(a)}`) : null, h('br'), h('span', { class: 'small muted' }, why)),
+        h('span', {}, h('strong', {}, who(a)), nameOf(a) ? h('span', { class: 'muted' }, ` · ${nameOf(a)}`) : null, h('br'), h('span', { class: 'small muted' }, why)),
         statusTag(status(a)))))
     : h('p', { class: 'muted' }, 'Nothing right now.'));
   const right = h('div', { class: 'card' }, h('h2', {}, 'Last 30 days'));
@@ -410,7 +419,7 @@ function chart(days) {
 
 function paymentsTable(rows, withEmail) {
   if (!rows.length) return h('p', { class: 'muted' }, 'No payments yet.');
-  const emailOf = (id) => state.accounts.find((a) => a.user_id === id)?.email || '—';
+  const emailOf = (id) => { const a = state.accounts.find((x) => x.user_id === id); return a ? who(a) : '—'; };
   return h('div', { class: 'scroll' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Date'), withEmail ? h('th', {}, 'Account') : null, h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Method'), h('th', { class: 'num' }, 'Months'), h('th', {}, 'Paid until after'), withEmail ? null : h('th', {}, 'Note'))),
     h('tbody', {}, rows.map((p) => h('tr', withEmail ? { class: 'row', onclick: () => openAccount(p.user_id) } : {},
@@ -423,9 +432,9 @@ function paymentsTable(rows, withEmail) {
 
 function renderAccounts() {
   const el = $('view-accounts'); el.replaceChildren(h('h1', {}, 'Accounts'));
-  const filters = [['all', 'All'], ['trial', 'Free trial'], ['trialEnded', 'Trial ended'], ['active', 'Active'], ['expiring', 'Ending soon'], ['grace', 'In grace'], ['readOnly', 'Stopped'], ['notActivated', 'Not activated'], ['inactive', 'No activity 7 days']];
+  const filters = [['all', 'All'], ['trial', 'Free trial'], ['trialEnded', 'Trial ended'], ['active', 'Active'], ['expiring', 'Ending soon'], ['grace', 'In grace'], ['readOnly', 'Stopped'], ['notActivated', 'Not activated'], ['inactive', 'No activity 7 days'], ['unchecked', 'Phone not checked']];
   const count = (f) => state.accounts.filter((a) => matchFilter(a, f)).length;
-  const search = h('input', { type: 'search', placeholder: 'Search email, business or driver code', value: state.accSearch, 'aria-label': 'Search accounts',
+  const search = h('input', { type: 'search', placeholder: 'Search phone, email, business or driver code', value: state.accSearch, 'aria-label': 'Search accounts',
     oninput: (e) => { state.accSearch = e.target.value; drawTable(); } });
   el.append(h('div', { class: 'card', style: 'margin-top:12px' },
     h('div', { class: 'toolbar' }, search, ...filters.map(([f, l]) => h('button', { class: 'chip', 'aria-pressed': String(state.accFilter === f),
@@ -438,13 +447,15 @@ function matchFilter(a, f) {
   const st = status(a);
   if (f === 'all') return true;
   if (f === 'active') return st === 'active';
+  if (f === 'unchecked') return phoneUnchecked(a);
   if (f === 'inactive') { const x = act(a); return a.activated && !state.noActivity && (!x.last_activity || Date.now() - new Date(x.last_activity) > 7 * DAY); }
   return st === f;
 }
 function drawTable() {
   const q = state.accSearch.trim().toLowerCase();
   const rows = state.accounts.filter((a) => matchFilter(a, state.accFilter)).filter((a) => !q ||
-    [a.email, nameOf(a), act(a).driver_code].some((v) => (v || '').toLowerCase().includes(q)));
+    ([a.email, nameOf(a), act(a).driver_code].some((v) => (v || '').toLowerCase().includes(q)) ||
+    (!!a.phone && !!q.replace(/\D/g, '') && a.phone.includes(q.replace(/\D/g, '').replace(/^0+/, '')))));
   const { key, dir } = state.accSort;
   const val = (a) => key in a ? a[key] : act(a)[key];
   rows.sort((p, q2) => { const x = val(p), y = val(q2); if (x == null) return 1; if (y == null) return -1;
@@ -455,7 +466,7 @@ function drawTable() {
     h('thead', {}, h('tr', {}, th('Account', 'email'), th('Plan', 'plan'), th('Paid until', 'paid_until'), h('th', {}, 'Status'),
       th('Last payment', 'last_paid_at'), state.noActivity ? null : [th('Last activity', 'last_activity'), th('Receipts 30d', 'receipts_30d', 1), th('Sales 30d', 'sales_usd_30d', 1)])),
     h('tbody', {}, rows.map((a) => { const x = act(a); return h('tr', { class: 'row', onclick: () => openAccount(a.user_id) },
-      h('td', {}, h('strong', {}, a.email || '—'), (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
+      h('td', {}, h('strong', {}, who(a)), a.phone ? h('span', { class: `tag ${a.phone_checked ? 't-active' : 't-idle'}`, style: 'margin-inline-start:6px' }, a.phone_checked ? 'phone checked' : 'phone not checked') : null, (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
       h('td', {}, a.plan === 'fleet' ? `Fleet · ${a.vans} vans` : 'Solo'),
       h('td', {}, fmtDate(a.paid_until), h('div', { class: 'small muted' }, daysLeftText(a))),
       h('td', {}, statusTag(status(a))),
@@ -474,17 +485,18 @@ function openAccount(id) {
   const keys = state.keys.filter((k) => k.used_by === id);
   d.replaceChildren(
     h('div', { class: 'head' },
-      h('div', {}, h('h1', {}, a.email || '—'), h('div', { class: 'muted' }, [nameOf(a), x.driver_code ? `driver code ${x.driver_code}` : ''].filter(Boolean).join(' · ') || ' ')),
+      h('div', {}, h('h1', {}, who(a)), h('div', { class: 'muted' }, [nameOf(a), x.driver_code ? `driver code ${x.driver_code}` : ''].filter(Boolean).join(' · ') || ' ')),
       h('button', { class: 'btn line', onclick: closeDrawer, 'aria-label': 'Close' }, 'Close')),
     h('div', { class: 'card' }, h('dl', { class: 'kv' },
       h('dt', {}, 'Status'), h('dd', {}, statusTag(status(a)), ' ', h('span', { class: 'muted small' }, daysLeftText(a))),
+      a.phone ? [h('dt', {}, 'Phone'), h('dd', {}, phoneRow(a))] : null,
       h('dt', {}, 'Plan'), h('dd', {}, a.plan === 'fleet' ? `Fleet · ${a.vans} vans` : 'Solo'),
       h('dt', {}, 'Paid until'), h('dd', {}, fmtDate(a.paid_until)),
       a.paid_until ? [h('dt', {}, 'Selling stops'), h('dd', {}, fmtDate(new Date(new Date(a.paid_until).getTime() + (a.trial ? 0 : GRACE_DAYS) * DAY)))] : null,
       h('dt', {}, 'Signed up'), h('dd', {}, fmtDate(x.signed_up_at)),
       h('dt', {}, 'Last sign-in'), h('dd', {}, fmtDateTime(x.last_sign_in_at)),
       h('dt', {}, 'Activation keys'), h('dd', {}, keys.length ? keys.map((k) => h('code', { class: 'key', style: 'display:block' }, k.key)) : '—'))),
-    state.noActivity ? null : h('div', { class: 'card' }, h('h2', {}, 'Activity'), h('dl', { class: 'kv' },
+    state.noActivity ? '' : h('div', { class: 'card' }, h('h2', {}, 'Activity'), h('dl', { class: 'kv' },
       h('dt', {}, 'Last activity'), h('dd', {}, `${fmtDateTime(x.last_activity)} (${ago(x.last_activity)})`),
       h('dt', {}, 'Receipts'), h('dd', {}, `${num(x.receipts_7d)} in 7 days · ${num(x.receipts_30d)} in 30 days · ${num(x.receipts_total)} in all`),
       h('dt', {}, 'Sales 30 days'), h('dd', {}, [Number(x.sales_usd_30d) ? money(x.sales_usd_30d) : '', Number(x.sales_lbp_30d) ? money(x.sales_lbp_30d, 'LBP') : ''].filter(Boolean).join(' + ') || '—'),
@@ -493,6 +505,7 @@ function openAccount(id) {
       h('dt', {}, 'Receipt scans (30 d)'), h('dd', {}, num(x.scans_30d)),
       h('dt', {}, 'Shop orders'), h('dd', {}, `${num(x.order_links)} ${Number(x.order_links) === 1 ? 'link' : 'links'} · ${num(x.orders_30d)} orders in 30 days · ${num(x.orders_waiting)} waiting`))),
     renewForm(a),
+    passwordForm(a),
     h('div', { class: 'card' }, h('h2', {}, `Payments (${pays.length})`), paymentsTable(pays, false)),
   );
   $('drawer').classList.remove('hidden'); $('drawerBg').classList.remove('hidden');
@@ -509,6 +522,7 @@ function renewForm(a) {
   f.reference = h('input', { type: 'text', maxlength: 120, placeholder: 'Receipt / transfer no.' });
   f.soldBy = h('input', { type: 'text', maxlength: 60, value: 'direct' });
   f.note = h('input', { type: 'text', maxlength: 300 });
+  f.phoneChecked = a.phone && !a.phone_checked ? h('input', { type: 'checkbox' }) : null;
   f.currency.addEventListener('change', () => { f.rate.disabled = f.currency.value !== 'LBP'; });
   const msg = h('div', { class: 'msg hidden' });
   const preview = h('div', { class: 'small muted wide' });
@@ -527,21 +541,60 @@ function renewForm(a) {
     if (f.currency.value === 'LBP' && !(Number(f.rate.value) > 0)) { msg.className = 'msg err wide'; msg.textContent = 'Enter the LBP rate.'; return; }
     if (!amount && !months) { msg.className = 'msg err wide'; msg.textContent = 'Enter an amount or a number of months.'; return; }
     const what = `${months ? `${months} month(s)` : 'no extension'}, ${amount ? money(amount, f.currency.value) : 'no amount'} by ${f.method.value}`;
-    if (!confirm(`Record for ${a.email}: ${what}?`)) return;
+    if (!confirm(`Record for ${who(a)}: ${what}${f.phoneChecked?.checked ? ', and mark the phone as checked' : ''}?`)) return;
     btn.disabled = true;
     try {
       const until = await rpc('admin_record_payment', { p_email: a.email, p_amount: amount, p_currency: f.currency.value,
         p_rate: f.currency.value === 'LBP' ? Number(f.rate.value) : null, p_method: f.method.value, p_reference: f.reference.value,
-        p_months: months, p_note: f.note.value, p_sold_by: f.soldBy.value || 'direct' });
+        p_months: months, p_note: f.note.value, p_sold_by: f.soldBy.value || 'direct',
+        ...(a.phone ? { p_phone_checked: !!f.phoneChecked?.checked } : {}) });
       msg.className = 'msg ok wide'; msg.textContent = `Saved. Paid until ${fmtDate(until)}.`;
       await loadAll(); openAccount(a.user_id);
     } catch (err) { msg.className = 'msg err wide'; msg.textContent = `Not saved: ${err.message}`; btn.disabled = false; }
   } },
     field('Extend by', f.months), field('Amount', f.amount), field('Currency', f.currency), field('Rate', f.rate),
     field('Method', f.method), field('Reference', f.reference), field('Sold by', f.soldBy), field('Note', f.note, 'wide'),
+    f.phoneChecked ? h('label', { class: 'wide check' }, f.phoneChecked, ` This number messaged me on WhatsApp (${a.phone}). Tick only if the chat is with this number.`) : null,
     preview, h('div', { class: 'wide' }, btn), msg);
   return h('div', { class: 'card' }, h('h2', {}, 'Renew / record a payment'),
     h('p', { class: 'small muted', style: 'margin-top:0' }, 'Extending starts from the current end date, or from today if it has passed. The driver sees the new date next time the app refreshes the profile.'), form);
+}
+
+// Phone number with its checked mark, and a button to tick or untick it without a payment.
+function phoneRow(a) {
+  const btn = h('button', { class: 'btn line', style: 'margin-inline-start:8px', onclick: async () => {
+    if (!confirm(a.phone_checked ? `Mark ${a.phone} as NOT checked?` : `Mark ${a.phone} as checked? Only if it messaged you on WhatsApp.`)) return;
+    btn.disabled = true;
+    try { await rpc('admin_set_phone_checked', { p_user: a.user_id, p_checked: !a.phone_checked }); await loadAll(); openAccount(a.user_id); }
+    catch (err) { alert(`Not saved: ${err.message}`); btn.disabled = false; }
+  } }, a.phone_checked ? 'Untick' : 'Mark checked');
+  return [a.phone, ' ', h('span', { class: `tag ${a.phone_checked ? 't-active' : 't-idle'}` }, a.phone_checked ? 'checked' : 'not checked'), btn];
+}
+
+// Set a new password (function admin-reset-password): phone accounts have no reset email.
+function passwordForm(a) {
+  const input = h('input', { type: 'text', minlength: 6, maxlength: 72, autocomplete: 'off', placeholder: '6 or more characters' });
+  const msg = h('div', { class: 'msg hidden' });
+  const btn = h('button', { class: 'btn line', type: 'submit' }, 'Set new password');
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const password = input.value;
+    if (password.length < 6) { msg.className = 'msg err wide'; msg.textContent = 'Use 6 or more characters.'; return; }
+    if (!confirm(`Set a new password for ${who(a)}? Their old password stops working.`)) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/admin-reset-password`, { method: 'POST',
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: a.user_id, password }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 404 && !j.error ? 'the admin-reset-password function is not deployed yet' : (j.error || `failed (${r.status})`));
+      input.value = '';
+      msg.className = 'msg ok wide'; msg.textContent = 'Saved. Send the new password to the customer on WhatsApp.';
+    } catch (err) { msg.className = 'msg err wide'; msg.textContent = `Not saved: ${err.message}`; }
+    btn.disabled = false;
+  } }, h('label', { class: 'wide' }, 'New password', input), h('div', { class: 'wide' }, btn), msg);
+  return h('div', { class: 'card' }, h('h2', {}, 'Forgot password'),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'When the customer asks on WhatsApp: set a new password here and send it to them. They can log in with it straight away.'), form);
 }
 
 // ───────── keys ─────────
@@ -589,14 +642,14 @@ function renderKeys() {
 function drawKeys() {
   const q = state.keySearch.trim().toLowerCase();
   const rows = state.keys.filter((k) => state.keyFilter === 'all' || (state.keyFilter === 'used') === k.used)
-    .filter((k) => !q || [k.key, k.label, k.used_by_email].some((v) => (v || '').toLowerCase().includes(q))).slice(0, 500);
+    .filter((k) => !q || [k.key, k.label, k.used_by_email, shownEmail(k.used_by_email)].some((v) => (v || '').toLowerCase().includes(q))).slice(0, 500);
   $('keyTable').replaceChildren(rows.length ? h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Key'), h('th', {}, 'Plan'), h('th', { class: 'num' }, 'Months'), h('th', {}, 'Label'), h('th', {}, 'Sold by'), h('th', {}, 'Made'), h('th', {}, 'Used by'))),
     h('tbody', {}, rows.map((k) => h('tr', {},
       h('td', {}, h('code', { class: 'key' }, k.key), k.used ? null : h('button', { class: 'copy', onclick: (e) => copy(k.key, e.target), 'aria-label': `Copy ${k.key}` }, 'Copy')),
       h('td', {}, k.plan === 'fleet' ? `Fleet · ${k.vans}` : 'Solo'), h('td', { class: 'num' }, k.months ?? '—'),
       h('td', {}, k.label || '—'), h('td', {}, k.sold_by || 'direct'), h('td', {}, fmtDate(k.created_at)),
-      h('td', {}, k.used ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (k.used_by) openAccount(k.used_by); } }, k.used_by_email || 'account') : h('span', { class: 'tag t-idle' }, 'unused'),
+      h('td', {}, k.used ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); if (k.used_by) openAccount(k.used_by); } }, shownEmail(k.used_by_email) || 'account') : h('span', { class: 'tag t-idle' }, 'unused'),
         k.used_at ? h('div', { class: 'small muted' }, fmtDate(k.used_at)) : null)))))
     : h('p', { class: 'muted' }, 'No keys match.'));
 }
@@ -611,7 +664,7 @@ function renderActivity() {
     h('thead', {}, h('tr', {}, h('th', {}, 'Account'), h('th', {}, 'Last activity'), h('th', { class: 'num' }, 'Receipts 7d'), h('th', { class: 'num' }, 'Receipts 30d'),
       h('th', { class: 'num' }, 'Sales 30d'), h('th', { class: 'num' }, 'Shops'), h('th', { class: 'num' }, 'Products'), h('th', { class: 'num' }, 'Days closed'), h('th', { class: 'num' }, 'Scans'), h('th', { class: 'num' }, 'Orders'))),
     h('tbody', {}, rows.map(([a, x]) => h('tr', { class: 'row', onclick: () => openAccount(a.user_id) },
-      h('td', {}, h('strong', {}, a.email), (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
+      h('td', {}, h('strong', {}, who(a)), (nameOf(a) || x.driver_code) ? h('div', { class: 'small muted' }, [nameOf(a), x.driver_code].filter(Boolean).join(' · ')) : null),
       h('td', {}, ago(x.last_activity)), h('td', { class: 'num' }, num(x.receipts_7d)), h('td', { class: 'num' }, num(x.receipts_30d)),
       h('td', { class: 'num' }, [Number(x.sales_usd_30d) ? money(x.sales_usd_30d) : '', Number(x.sales_lbp_30d) ? money(x.sales_lbp_30d, 'LBP') : ''].filter(Boolean).join(' + ') || '—'),
       h('td', { class: 'num' }, num(x.shops)), h('td', { class: 'num' }, num(x.products)), h('td', { class: 'num' }, num(x.closings_30d)),
